@@ -1,14 +1,15 @@
 import csv
 import datetime
+import queue
 import re
 import socket
 import threading
-import time
 from dataclasses import asdict
 from pathlib import Path
-import queue
 
-from parser import Negocio, parse_socket_message
+import pandas as pd
+
+from .parser import Negocio, parse_socket_message
 
 CEDRO_CONFIG = {
     "host": "datafeed1.cedrotech.com",
@@ -17,7 +18,26 @@ CEDRO_CONFIG = {
     "password": "Mk@d74t57",
 }
 
-ATIVO = "WINQ25"
+ATIVOS = ["WINQ25", "WDOU25"]
+
+negocio_queues: dict[str, queue.Queue] = {ativo: queue.Queue() for ativo in ATIVOS}
+
+CSV_PAST = "logs"
+CSV_FILENAMES = {ativo: f"{CSV_PAST}/{datetime.datetime.now(tz=datetime.UTC).date()}_{ativo}.csv" for ativo in ATIVOS}
+CSV_HEADERS = [
+    "ativo",
+    "operacao",
+    "horario_negocio",
+    "preco",
+    "corretora_comprou",
+    "corretora_vendeu",
+    "quantidade",
+    "identificador_negocio",
+    "condicao_trade",
+    "agressor",
+    "condicao_trade_original",
+    "timestamp_recebimento",
+]
 
 
 class CedroClient:
@@ -59,6 +79,7 @@ class CedroClient:
                 if msg.strip() == "SYN":
                     continue
                 on_message(msg)
+                print(msg, end="")
             except TimeoutError:
                 continue
             except (ConnectionResetError, ConnectionAbortedError, OSError) as ex:
@@ -90,45 +111,64 @@ class CedroClient:
             self.send_command("QUIT")
             self.sock.close()
             self.sock = None
-
         if self._reader_thread and self._reader_thread.is_alive():
-            self._reader_thread.join(timeout=2.0)
+            self._reader_thread.join(timeout=1)
 
 
-# negocios_memoria: list[Negocio] = []
-negocio_queue = queue.Queue()
-# Configuração do CSV
-CSV_PAST = "logs"
-CSV_FILENAME = f"{CSV_PAST}/{datetime.datetime.now(tz=datetime.UTC).date()}.csv"
-CSV_HEADERS = [
-    "ativo",
-    "operacao",
-    "horario_negocio",
-    "preco",
-    "corretora_comprou",
-    "corretora_vendeu",
-    "quantidade",
-    "identificador_negocio",
-    "condicao_trade",
-    "agressor",
-    "condicao_trade_original",
-    "timestamp_recebimento",
-]
+def read_csv_data(nome):
+    """Lê todos os dados do CSV atual."""
+    try:
+        if Path(CSV_FILENAMES[nome]).exists():
+            return pd.read_csv(CSV_FILENAMES)
+        return pd.DataFrame(columns=CSV_HEADERS)
+    except Exception as e:
+        print(f"❌ Erro ao ler CSV: {e}")
+        return pd.DataFrame(columns=CSV_HEADERS)
+
+
+def get_csv_negocios():
+    """Retorna os negócios do CSV convertidos para objetos Negocio."""
+    try:
+        df = read_csv_data("WINQ25")
+        if df.empty:
+            return []
+
+        return [
+            Negocio(
+                ativo=row["ativo"],
+                operacao=row["operacao"],
+                horario_negocio=row["horario_negocio"],
+                preco=row["preco"],
+                corretora_comprou=row["corretora_comprou"],
+                corretora_vendeu=row["corretora_vendeu"],
+                quantidade=row["quantidade"],
+                identificador_negocio=row["identificador_negocio"],
+                condicao_trade=row["condicao_trade"],
+                agressor=row["agressor"],
+                condicao_trade_original=row["condicao_trade_original"],
+                timestamp_recebimento=row["timestamp_recebimento"],
+            )
+            for _, row in df.iterrows()
+        ]
+    except Exception as e:
+        print(f"❌ Erro ao converter dados do CSV: {e}")
+        return []
 
 
 def init_csv():
     """Inicializa o arquivo CSV com cabeçalhos se não existir."""
     Path(CSV_PAST).mkdir(parents=True, exist_ok=True)
-    if not Path(CSV_FILENAME).exists():
-        with open(CSV_FILENAME, "w", newline="", encoding="utf-8") as file:
-            writer = csv.writer(file)
-            writer.writerow(CSV_HEADERS)
+    for caminho in CSV_FILENAMES.values():
+        if not Path(caminho).exists():
+            with open(caminho, "w", newline="", encoding="utf-8") as file:
+                writer = csv.writer(file)
+                writer.writerow(CSV_HEADERS)
 
 
-def save_to_csv(negocio: Negocio):
+def save_to_csv(negocio: Negocio, nome: str):
     """Salva um negócio no CSV."""
     try:
-        with open(CSV_FILENAME, "a", newline="", encoding="utf-8") as file:
+        with open(CSV_FILENAMES[nome], "a", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             # Converte o dataclass para dict e extrai os valores na ordem dos headers
             negocio_dict = asdict(negocio)
@@ -141,16 +181,57 @@ def save_to_csv(negocio: Negocio):
 def add_negocio(negocio: Negocio):
     """Adiciona negócio à memória e salva no CSV."""
     # Adiciona à memória
-    if negocio.is_rlp:
-        negocio_queue.put(negocio)
+    if negocio.is_rlp and negocio.ativo in negocio_queues:
+        negocio_queues[negocio.ativo].put(negocio)
 
     # Salva no CSV
-    save_to_csv(negocio)
+    save_to_csv(negocio, negocio.ativo)
 
     print(f"✅ Negócio salvo: {negocio.ativo} {'RLP' if negocio.is_rlp else negocio.tipo_negocio}")
 
 
-# Inicializa o CSV na primeira execução
+def get_negocios_from_queue(ativo: str = None) -> dict[str, list[Negocio]]:
+    """Retorna todos os negócios disponíveis nas queues.
+
+    Args:
+        ativo: Ativo específico ou None para todos os ativos
+
+    Returns:
+        Dict com ativo como chave e lista de negócios como valor
+    """
+    result = {}
+
+    if ativo:
+        # Retorna apenas do ativo específico
+        if ativo in negocio_queues:
+            negocios = []
+            try:
+                while True:
+                    negocio = negocio_queues[ativo].get_nowait()
+                    negocios.append(negocio)
+            except queue.Empty:
+                pass
+            result[ativo] = negocios
+    else:
+        # Retorna de todos os ativos
+        for ativo_name in ATIVOS:
+            negocios = []
+            try:
+                while True:
+                    negocio = negocio_queues[ativo_name].get_nowait()
+                    negocios.append(negocio)
+            except queue.Empty:
+                pass
+            result[ativo_name] = negocios
+
+    return result
+
+
+def get_available_ativos() -> list[str]:
+    """Retorna lista de ativos disponíveis."""
+    return ATIVOS.copy()
+
+
 init_csv()
 
 
@@ -170,20 +251,7 @@ def on_message(msg: str):
             add_negocio(negocio)
 
 
-# Cliente global para ser usado no Streamlit
 client = None
-
-
-def get_negocios_from_queue():
-    """Retorna todos os negócios disponíveis na queue."""
-    negocios = []
-    try:
-        while True:
-            negocio = negocio_queue.get_nowait()
-            negocios.append(negocio)
-    except queue.Empty:
-        pass
-    return negocios
 
 
 def start_cedro_client():
@@ -192,7 +260,8 @@ def start_cedro_client():
     if client is None:
         client = CedroClient()
         client.connect()
-        client.get_quote_trade(ATIVO)
+        for ativo in ATIVOS:
+            client.get_quote_trade(ativo)
     return client
 
 

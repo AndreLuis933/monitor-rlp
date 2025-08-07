@@ -1,7 +1,7 @@
 from dataclasses import dataclass
-from typing import Optional
-import re
 from datetime import datetime
+from typing import Optional
+
 
 @dataclass
 class Negocio:
@@ -130,39 +130,3 @@ def filter_by_corretora(negocio: Negocio, corretora: int) -> bool:
     if not negocio:
         return False
     return negocio.corretora_comprou == corretora or negocio.corretora_vendeu == corretora
-
-
-# # Exemplo de uso
-# if __name__ == "__main__":
-#     # Teste com suas mensagens (incluindo a problemática)
-#     mensagens_teste = [
-#         "V:WINQ25:A:135842184:134870:88:88:1:36940320:2:I:L RL",
-#         "V:WINQ25:A:140856851:135045:3:3:5:37676950:2:I:RL\r\nV:WINQ25:A:140856910:135045:88:120:2:37676960:0:A:L",
-#         "V:WINQ25:A:135842755:134870:4090:39:1:36940450:0:A:L",
-#     ]
-
-#     for i, msg in enumerate(mensagens_teste):
-#         print(f"\n--- Processando mensagem {i + 1} ---")
-#         print(f"Mensagem original: {repr(msg)}")
-
-#         # Se a mensagem tem quebra de linha, pode ter múltiplas mensagens
-#         if "\r\n" in msg or "\n" in msg:
-#             # Divide por quebras de linha e processa cada uma
-#             sub_mensagens = re.split(r"[\r\n]+", msg)
-#             for j, sub_msg in enumerate(sub_mensagens):
-#                 if sub_msg.strip():
-#                     print(f"\nSub-mensagem {j + 1}: {sub_msg}")
-#                     negocio = parse_socket_message(sub_msg)
-#                     if negocio:
-#                         print(f"✅ Parse OK - {negocio.ativo} - Preço: {negocio.preco} - RLP: {negocio.is_rlp}")
-#                     else:
-#                         print("❌ Falha no parse")
-#         else:
-#             negocio = parse_socket_message(msg)
-#             if negocio:
-#                 print(f"✅ Parse OK - {negocio.ativo} - Preço: {negocio.preco} - RLP: {negocio.is_rlp}")
-#                 print(f"   Tipo: {negocio.tipo_negocio}")
-#                 print(f"   Agressor: {negocio.agressor_descricao}")
-#                 print(f"   Corretoras: {negocio.corretora_comprou} -> {negocio.corretora_vendeu}")
-#             else:
-#                 print("❌ Falha no parse")
