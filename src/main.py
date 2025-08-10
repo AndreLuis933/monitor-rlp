@@ -1,0 +1,79 @@
+import time
+
+import streamlit as st
+
+from api.socket_client import get_csv_negocios, start_cedro_client
+from config.settings import ATIVOS_VIEW, UI_CONFIG
+from data.manager import data_manager
+from ui.components import RLPComponents
+
+
+def _coletar_dados_tempo_real(ativo_selecionado: str) -> dict:
+    if ativo_selecionado == "Todos":
+        # Coleta novos dados de todos os ativos
+        novos_dados = data_manager.get_negocios_from_queue(ativo_selecionado)
+        for ativo, negocios in novos_dados.items():
+            st.session_state["dados"][ativo].extend(negocios)
+        return st.session_state["dados"]
+
+    # Coleta dados do ativo específico
+    novos_dados = data_manager.get_negocios_from_queue(ativo_selecionado)
+    if ativo_selecionado in novos_dados:
+        st.session_state["dados"][ativo_selecionado].extend(novos_dados[ativo_selecionado])
+    return st.session_state["dados"]
+
+
+def _coletar_dados_csv(ativo_selecionado: str) -> dict:
+    if ativo_selecionado == "Todos":
+        # Coleta dados de todos os ativos do CSV
+        dados_csv = {}
+        for ativo in ATIVOS_VIEW:
+            dados_csv[ativo] = get_csv_negocios(ativo)
+        return dados_csv
+
+    # Coleta dados do ativo específico do CSV
+    return {ativo_selecionado: get_csv_negocios(ativo_selecionado)}
+
+
+# Inicialização do cliente Cedro
+if "client_started" not in st.session_state:
+    start_cedro_client()
+    st.session_state.client_started = True
+
+# Inicialização dos dados em sessão
+if "dados" not in st.session_state:
+    st.session_state["dados"] = {ativo: [] for ativo in ATIVOS_VIEW}
+
+# Configuração da página
+st.title("Monitor RLP")
+
+# Componentes de UI
+ui_components = RLPComponents()
+placeholder = st.empty()
+
+# Controles da sidebar
+ativo_selecionado, fonte_dados, intervalo_rlp = ui_components.criar_sidebar_controles(ATIVOS_VIEW)
+
+# Loop principal de atualização
+while True:
+    # Coleta de dados baseada na fonte selecionada
+    if fonte_dados == "Fila (Tempo Real)":
+        dados_para_exibir = _coletar_dados_tempo_real(ativo_selecionado)
+    else:
+        dados_para_exibir = _coletar_dados_csv(ativo_selecionado)
+
+    # Exibição dos dados
+    with placeholder.container():
+        if ativo_selecionado == "Todos":
+            ui_components.exibir_todos_ativos(dados_para_exibir, intervalo_rlp)
+        else:
+            dados_ativo = dados_para_exibir.get(ativo_selecionado, [])
+            ui_components.exibir_ativo_unico(ativo_selecionado, dados_ativo, intervalo_rlp)
+
+    # Intervalo de atualização baseado na fonte
+    sleep_time = (
+        UI_CONFIG["update_interval_realtime"]
+        if fonte_dados == "Fila (Tempo Real)"
+        else UI_CONFIG["update_interval_csv"]
+    )
+    time.sleep(sleep_time)

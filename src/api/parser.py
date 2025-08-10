@@ -1,76 +1,33 @@
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Optional
+import datetime
+from zoneinfo import ZoneInfo
+
+from config.models import Negocio
 
 
-@dataclass
-class Negocio:
-    """Classe para representar um negócio da API Socket"""
-
-    ativo: str
-    operacao: str
-    horario_negocio: str
-    preco: float
-    corretora_comprou: int
-    corretora_vendeu: int
-    quantidade: int
-    identificador_negocio: int
-    condicao_trade: int
-    agressor: str
-    condicao_trade_original: str
-    timestamp_recebimento: str = None  # Quando foi recebido
-
-    def __post_init__(self):
-        if self.timestamp_recebimento is None:
-            self.timestamp_recebimento = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")
-
-    # Propriedades derivadas
-    @property
-    def is_rlp(self) -> bool:
-        """Verifica se é um negócio RLP"""
-        return self.condicao_trade == 2
-
-    @property
-    def is_direto(self) -> bool:
-        """Verifica se é um negócio direto"""
-        return self.condicao_trade == 1
-
-    @property
-    def tipo_negocio(self) -> str:
-        """Retorna o tipo do negócio baseado na condição"""
-        tipos = {
-            0: "Não Direto",
-            1: "Direto",
-            2: "RLP",
-            3: "RFQ",
-            4: "MIDPOINT TRADE",
-            5: "OPENING PRICE (leilão)",
-            6: "POINT IN TIME AUCTION",
-        }
-        return tipos.get(self.condicao_trade, f"Desconhecido ({self.condicao_trade})")
-
-    @property
-    def agressor_descricao(self) -> str:
-        """Retorna a descrição do agressor"""
-        agressores = {"I": "Indefinido", "A": "Comprador", "V": "Vendedor"}
-        return agressores.get(self.agressor, f"Desconhecido ({self.agressor})")
-
-def parse_socket_message(message: str) -> Optional[Negocio]:
-    """
-    Faz o parse de uma mensagem de negociação da API Socket
+def parse_socket_message(message: str) -> Negocio | None:
+    """Faz o parse de uma mensagem de negociação da API Socket.
 
     Args:
         message: Mensagem no formato da API Socket
 
     Returns:
         Objeto Negocio ou None se não conseguir fazer o parse
+
     """
     try:
         # Remove quebras de linha e espaços extras
         clean_message = message.strip().replace("\r\n", "").replace("\n", "").replace("\r", "")
 
         # Verifica se é uma mensagem de negociação (começa com V:)
+        if clean_message == "SYN" or clean_message in [
+            "Welcome to Cedro Crystal",
+            "Username:",
+            "Password:",
+            "You are connected",
+        ]:
+            return None
         if not clean_message.startswith("V:"):
+            print("nao é um negociação",clean_message)
             return None
 
         # Divide os campos
@@ -79,16 +36,32 @@ def parse_socket_message(message: str) -> Optional[Negocio]:
         # Verifica se tem o número mínimo de campos
         # V:ATIVO:OPERACAO:HORARIO:PRECO:CORR_COMP:CORR_VEND:QTD:ID:COND:AGR:COND_ORIG
         if len(parts) < 12:
+            print("mensagem inválida", clean_message)
             return None
 
         # Verifica se é uma operação de adição de negócio
         if parts[2] != "A":
+            print("Operação não é de adição de negócio", clean_message)
             return None
+
+        raw = parts[3]
+        s = f"{raw:09d}"  # HHMMSSmmm
+
+        hh = int(s[0:2])
+        mm = int(s[2:4])
+        ss = int(s[4:6])
+        us = int(s[6:9]) * 1000  # milissegundos -> microssegundos
+
+        tz = ZoneInfo("America/Sao_Paulo")
+        agora = datetime.datetime.now(tz=tz)
+
+        # Cria um datetime timezone-aware diretamente, sem passar por naive
+        horario_completo = agora.replace(hour=hh, minute=mm, second=ss, microsecond=us)
 
         # Extrai os campos
         ativo = parts[1]
         operacao = parts[2]
-        horario_negocio = parts[3]
+        horario_negocio = horario_completo
         preco = float(parts[4])
         corretora_comprou = int(parts[5])
         corretora_vendeu = int(parts[6])
@@ -112,21 +85,10 @@ def parse_socket_message(message: str) -> Optional[Negocio]:
             condicao_trade=condicao_trade,
             agressor=agressor,
             condicao_trade_original=condicao_trade_original,
+            volume=preco * quantidade,
         )
 
     except (ValueError, IndexError) as e:
         print(f"Erro ao fazer parse da mensagem: {clean_message}")
         print(f"Erro: {e}")
         return None
-
-
-def is_rlp_trade(negocio: Negocio) -> bool:
-    """Verifica se é um negócio RLP"""
-    return negocio.is_rlp if negocio else False
-
-
-def filter_by_corretora(negocio: Negocio, corretora: int) -> bool:
-    """Verifica se a corretora está envolvida no negócio"""
-    if not negocio:
-        return False
-    return negocio.corretora_comprou == corretora or negocio.corretora_vendeu == corretora
