@@ -3,7 +3,7 @@ import socket
 import threading
 import time
 
-from config.settings import ATIVOS_TODOS, CEDRO_CONFIG
+from config.settings import ATIVOS_VIEW, CEDRO_CONFIG, ATIVOS_TODOS, ATIVOS_DI1, ATIVOS_IND
 from data.manager import data_manager
 
 
@@ -114,7 +114,7 @@ class CedroClient:
 
                 # Verifica erros primeiro
                 if msg.startswith("E:"):
-                    self._handle_error(msg)
+                    print(f"Error received: {msg[2:]}")
                     continue
 
                 data_manager.process_socket_message(msg)
@@ -124,8 +124,6 @@ class CedroClient:
             except queue.Empty:
                 self._check_queue_monitor()
                 continue
-            except Exception as ex:
-                print(f"❌ Erro no processamento: {ex}")
 
     def _check_queue_monitor(self):
         """Verifica se deve mostrar o status da fila (a cada 30s)."""
@@ -135,8 +133,8 @@ class CedroClient:
         if current_time - self.last_monitor_time >= self.monitor_interval:
             queue_size = self.message_queue.qsize()
             queue_usage = (queue_size / 10000) * 100
-
-            print(f"📊 Fila: {queue_size:,}/10,000 ({queue_usage:.1f}%)")
+            if queue_usage > 80:
+                print(f"📊 Fila: {queue_size:,}/10,000 ({queue_usage:.1f}%)")
 
             self.last_monitor_time = current_time
 
@@ -150,7 +148,7 @@ class CedroClient:
         if not self.sock:
             raise RuntimeError("Não conectado ao Cedro.")
         self._send_line(command)
-        print(f"📤 Comando enviado: {command}")
+        #print(f"📤 Comando enviado: {command}")
 
     def subscribe_quote(self, symbol: str, monitor: bool = True):
         """Subscreve para cotações de um símbolo.
@@ -213,16 +211,21 @@ def start_cedro_client() -> CedroClient | None:
     """
     global _client
 
+    ativos_di1_set = set(ATIVOS_DI1["CAP_di1"])
+    lista = ["WINQ25"]
+
     if _client is None:
         _client = CedroClient()
-        if _client.connect():
-            for i, ativo in enumerate(ATIVOS_TODOS):
-                _client.get_quote_trade(ativo)
-                if i % 5 == 4:
-                    time.sleep(0.1)
-        _client = None
+    if _client.connect():
+        for i, ativo in enumerate(ATIVOS_TODOS):
+            if ativo in ativos_di1_set:
+                _client.subscribe_quote(ativo)
 
-    return _client
+            _client.get_quote_trade(ativo)
+
+            if i % 10 == 9:
+                time.sleep(0.3)
+    _client = None
 
 
 def stop_cedro_client():
@@ -234,12 +237,6 @@ def stop_cedro_client():
         _client = None
 
 
-def get_cedro_client() -> CedroClient | None:
-    """Retorna a instância atual do cliente."""
-    return _client
-
-
-
 def get_csv_negocios(ativo: str | None = None):
     """Função de compatibilidade - retorna negócios do CSV."""
     if ativo:
@@ -249,4 +246,3 @@ def get_csv_negocios(ativo: str | None = None):
     # Retorna apenas do primeiro ativo para compatibilidade
     result = data_manager.get_negocios_from_csv(ATIVOS_TODOS[0])
     return result.get(ATIVOS_TODOS[0], [])
-

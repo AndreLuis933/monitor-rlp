@@ -17,7 +17,8 @@ class QueueService:
             print("id nao existente na fila")
 
 
-    def get_negocios(self, ativo: str | None = None) -> dict[str, list[Negocio]]:
+
+    def get_negocios(self, ativo: str | None = None) -> dict[str, list[Grafico]]:
         result = {}
 
         if ativo:
@@ -28,10 +29,9 @@ class QueueService:
             # Retorna de todos os ativos
             for ativo_name in ATIVOS_VIEW:
                 result[ativo_name] = self._get_all_from_queue(ativo_name)
-
         return result
 
-    def _get_all_from_queue(self, ativo: str) -> list[Negocio]:
+    def _get_all_from_queue(self, ativo: str) -> list[Grafico]:
         negocios = []
         try:
             while True:

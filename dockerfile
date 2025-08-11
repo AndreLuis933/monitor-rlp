@@ -10,6 +10,7 @@ COPY uv.lock /app/uv.lock
 RUN uv sync --locked
 
 COPY ./src ./src
+COPY ./pesso_ibov ./pesso_ibov
 
 EXPOSE 8080
 

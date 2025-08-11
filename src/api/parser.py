@@ -5,6 +5,28 @@ from config.models import Negocio
 
 
 def parse_socket_message(message: str) -> Negocio | None:
+    clean_message = message.strip().replace("\r\n", "").replace("\n", "").replace("\r", "")
+
+    if clean_message == "SYN" or clean_message in [
+        "Welcome to Cedro Crystal",
+        "Username:",
+        "Password:",
+        "You are connected",
+    ]:
+        return None
+    if clean_message == "Invalid Login.":
+        print("Invalid login attempt detected.")
+        return None
+    if clean_message.startswith("V:"):
+        return parse_gqt(clean_message)
+    if clean_message.startswith("T:"):
+        return parse_sqt(clean_message)
+
+    print("nao é um negociação", clean_message)
+    return None
+
+
+def parse_gqt(message) -> Negocio | None:
     """Faz o parse de uma mensagem de negociação da API Socket.
 
     Args:
@@ -15,36 +37,24 @@ def parse_socket_message(message: str) -> Negocio | None:
 
     """
     try:
-        # Remove quebras de linha e espaços extras
-        clean_message = message.strip().replace("\r\n", "").replace("\n", "").replace("\r", "")
-
-        # Verifica se é uma mensagem de negociação (começa com V:)
-        if clean_message == "SYN" or clean_message in [
-            "Welcome to Cedro Crystal",
-            "Username:",
-            "Password:",
-            "You are connected",
-        ]:
-            return None
-        if not clean_message.startswith("V:"):
-            print("nao é um negociação",clean_message)
-            return None
-
         # Divide os campos
-        parts = clean_message.split(":")
+        parts = message.split(":")
 
         # Verifica se tem o número mínimo de campos
         # V:ATIVO:OPERACAO:HORARIO:PRECO:CORR_COMP:CORR_VEND:QTD:ID:COND:AGR:COND_ORIG
+        if parts[-1] == "E":
+            # print(f"fim da trasmissao de dados de {parts[1]}")
+            return None
         if len(parts) < 12:
-            print("mensagem inválida", clean_message)
+            print("mensagem inválida", message)
             return None
 
         # Verifica se é uma operação de adição de negócio
         if parts[2] != "A":
-            print("Operação não é de adição de negócio", clean_message)
+            print("Operação não é de adição de negócio", message)
             return None
 
-        raw = parts[3]
+        raw = int(parts[3])
         s = f"{raw:09d}"  # HHMMSSmmm
 
         hh = int(s[0:2])
@@ -89,6 +99,20 @@ def parse_socket_message(message: str) -> Negocio | None:
         )
 
     except (ValueError, IndexError) as e:
-        print(f"Erro ao fazer parse da mensagem: {clean_message}")
+        print(f"Erro ao fazer parse da mensagem: {message}")
         print(f"Erro: {e}")
         return None
+
+
+def parse_sqt(message):
+    """Faz o parse de uma mensagem de negociação da API Socket.
+
+    Args:
+        message: Mensagem no formato da API Socket
+
+    Returns:
+        Objeto Negocio ou None se não conseguir fazer o parse
+
+    """
+    pass
+    # print(message)

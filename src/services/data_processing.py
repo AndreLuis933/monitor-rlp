@@ -3,36 +3,19 @@ from typing import Any
 
 import pandas as pd
 
-from config.models import Negocio
+from config.models import Grafico, Negocio
 
 
 class DataProcessingService:
     """Serviço responsável pelo processamento e análise de dados."""
 
     @staticmethod
-    def processar_dados(dados_negocios: list[Negocio]) -> pd.DataFrame:
+    def processar_dados(dados_negocios: list[Grafico]) -> pd.DataFrame:
         if not dados_negocios:
             return pd.DataFrame()
 
         # Converte para DataFrame
         df = pd.DataFrame([asdict(n) for n in dados_negocios])
-
-        # Processa timestamps
-        s = df["horario_negocio"].astype(str).str.zfill(9)
-        hoje = pd.to_datetime(df["timestamp_recebimento"]).dt.date.astype(str)
-
-        df["hora_bolsa_dt"] = pd.to_datetime(
-            hoje
-            + " "
-            + s.str.slice(0, 2)
-            + ":"
-            + s.str.slice(2, 4)
-            + ":"
-            + s.str.slice(4, 6)
-            + "."
-            + s.str.slice(6, 9),
-            format="%Y-%m-%d %H:%M:%S.%f",
-        )
 
         return df
 

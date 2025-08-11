@@ -25,23 +25,19 @@ class DataManager:
         self.data_processor = DataProcessingService()
 
     def process_socket_message(self, msg: str) -> bool:
-        try:
-            if "\r\n" in msg or "\n" in msg:
-                # Mensagem com múltiplas linhas
-                sub_mensagens = re.split(r"[\r\n]+", msg)
+        if "\r\n" in msg or "\n" in msg:
+            # Mensagem com múltiplas linhas
+            sub_mensagens = re.split(r"[\r\n]+", msg)
 
-                for sub_msg in sub_mensagens:
-                    sub_msg = sub_msg.strip()
-                    if not sub_msg:
-                        continue
+            for sub_msg in sub_mensagens:
+                sub_msg = sub_msg.strip()
+                if not sub_msg:
+                    continue
 
-                    self._process_single_message(sub_msg)
+                self._process_single_message(sub_msg)
 
-            else:
-                self._process_single_message(msg.strip())
-
-        except Exception as e:
-            print(f"❌ Erro ao processar mensagem do socket: {e}")
+        else:
+            self._process_single_message(msg.strip())
 
     def _process_single_message(self, msg: str) -> bool:
         """Processa uma única mensagem."""
@@ -49,45 +45,62 @@ class DataManager:
         if negocio is not None:
             self.add_negocio(negocio)
 
+    def ativo_em_dicionario(self, ativo, dicionario: dict, *, keys=False):
+        """Verifica se um ativo está em qualquer lista de valores do dicionário."""
+        itens = dicionario.values() if not keys else dicionario.keys()
+        return any(ativo in lista for lista in itens)
 
     def add_negocio(self, negocio: Negocio) -> bool:
+        if negocio.ativo not in ATIVOS_TODOS:
+            return
+
         inner_dict = next(iter(ATIVOS_IBOV_PESSOS.values()))
+        operacaoes = []
+        grafico_id = None
+        valor = 0
         if negocio.agressor != "I":
-            if negocio.ativo in ATIVOS_BOVA.values():
+            if self.ativo_em_dicionario(negocio.ativo, ATIVOS_BOVA):
                 valor = negocio.volume if negocio.agressor == "A" else -negocio.volume
                 grafico_id = next(iter(ATIVOS_BOVA.keys()))
 
-            if negocio.ativo in inner_dict.values():
-                volume = negocio.volume * ATIVOS_IBOV_PESSOS[negocio.ativo] / len(ATIVOS_IBOV_PESSOS)
-                valor = volume if negocio.agressor == "A" else -volume
+            elif self.ativo_em_dicionario(negocio.ativo, inner_dict, keys=True):
                 grafico_id = next(iter(ATIVOS_IBOV_PESSOS.keys()))
+                volume = negocio.volume * ATIVOS_IBOV_PESSOS[grafico_id][negocio.ativo] / len(ATIVOS_IBOV_PESSOS)
+                valor = volume if negocio.agressor == "A" else -volume
 
-            if negocio.ativo in ATIVOS_IND:
+            elif self.ativo_em_dicionario(negocio.ativo, ATIVOS_IND):
                 volume = negocio.volume if negocio.ativo == "WINQ25" else negocio.volume / 5
                 valor = volume if negocio.agressor == "A" else -volume
                 grafico_id = next(iter(ATIVOS_IND.keys()))
 
-            if negocio.ativo in ATIVOS_DI1:
-                grafico_id = next(iter(ATIVOS_DI1.keys()))
+            elif self.ativo_em_dicionario(negocio.ativo, ATIVOS_DI1):
+                pass
+                # grafico_id = next(iter(ATIVOS_DI1.keys()))
+            if grafico_id and valor:
+                # print(grafico_id)
+                operacaoes.append(Grafico(grafico_id=grafico_id, horario_negocio=negocio.horario_negocio, valor=valor))
 
-            operacao = Grafico(grafico_id=grafico_id, horario_negocio=negocio.horario_negocio, valor=valor)
-
-        if negocio.ativo in ATIVOS_RLP_DOL and negocio.is_rlp:
-            operacao = Grafico(
-                grafico_id=next(iter(ATIVOS_RLP_DOL.keys())),
-                horario_negocio=negocio.horario_negocio,
-                valor=negocio.quantidade,
+        if self.ativo_em_dicionario(negocio.ativo, ATIVOS_RLP_DOL) and negocio.is_rlp:
+            operacaoes.append(
+                Grafico(
+                    grafico_id=next(iter(ATIVOS_RLP_DOL.keys())),
+                    horario_negocio=negocio.horario_negocio,
+                    valor=negocio.quantidade,
+                )
             )
 
-        if negocio.ativo in ATIVOS_RLP_WIN and negocio.is_rlp:
-            operacao = Grafico(
-                grafico_id=next(iter(ATIVOS_RLP_WIN.keys())),
-                horario_negocio=negocio.horario_negocio,
-                valor=negocio.quantidade,
+        if self.ativo_em_dicionario(negocio.ativo, ATIVOS_RLP_WIN) and negocio.is_rlp:
+            operacaoes.append(
+                Grafico(
+                    grafico_id=next(iter(ATIVOS_RLP_WIN.keys())),
+                    horario_negocio=negocio.horario_negocio,
+                    valor=negocio.quantidade,
+                ),
             )
 
-        self.queue_service.add_negocio(operacao)
-
+        if operacaoes:
+            for operacao in operacaoes:
+                self.queue_service.add_negocio(operacao)
 
     def get_negocios_from_queue(self, ativo: str | None = None) -> dict[str, list[Negocio]]:
         return self.queue_service.get_negocios(ativo)

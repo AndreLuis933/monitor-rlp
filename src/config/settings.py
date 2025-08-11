@@ -18,14 +18,16 @@ CEDRO_CONFIG = {
 }
 
 
-ATIVOS_IBOV_PESSOS = {"ibov_acoes": {}}
+
+
+ATIVOS_IBOV_PESSOS = {"CAP_ibov_acoes": {}}
 
 
 def acoes_ibov():
     """Lê o arquivo CSV do IBOV e popula o dicionário com código do ativo e participação."""
     global ATIVOS_IBOV_PESSOS
 
-    ATIVOS_IBOV_PESSOS["ibov_acoes"].clear()
+    ATIVOS_IBOV_PESSOS["CAP_ibov_acoes"].clear()
     csv_path = Path(__file__).parent.parent.parent / "pesso_ibov" / "ibov_acoes.csv"
 
     try:
@@ -64,7 +66,7 @@ def acoes_ibov():
                 try:
                     participacao = float(participacao_str)
                     if participacao >= 0:
-                        ATIVOS_IBOV_PESSOS["ibov_acoes"][codigo_ativo] = participacao
+                        ATIVOS_IBOV_PESSOS["CAP_ibov_acoes"][codigo_ativo] = participacao
                 except ValueError:
                     print(
                         f"Aviso: Não foi possível converter participação '{participacao_str}' para float na linha {line_num}"
@@ -81,12 +83,12 @@ def acoes_ibov():
 
 acoes_ibov()
 
-ATIVOS_RLP_WIN = {"win_rlp": "WINQ25"}
-ATIVOS_RLP_DOL = {"dol_rlp": "WDOU25"}
-ATIVOS_BOVA = {"bova": "BOVA11"}
-ATIVOS_IND = {"ind": ["INDQ25", "WINQ25"]}
+ATIVOS_RLP_WIN = {"RLP_win": ["WINQ25"]}
+ATIVOS_RLP_DOL = {"RLP_dol": ["WDOU25"]}
+ATIVOS_BOVA = {"CAP_bova": ["BOVA11"]}
+ATIVOS_IND = {"CAP_ind": ["INDQ25", "WINQ25"]}
 
-ATIVOS_DI1 = {"di1": []}
+ATIVOS_DI1 = {"CAP_di1": ["DI1F26", "DI1F27"]}
 
 ATIVOS_VIEW = ChainMap(
     ATIVOS_IBOV_PESSOS,
@@ -94,24 +96,33 @@ ATIVOS_VIEW = ChainMap(
     ATIVOS_BOVA,
     ATIVOS_IND,
     ATIVOS_DI1,
+    ATIVOS_RLP_WIN,
 )
 
-# Lista com todos os ativos únicos
-ATIVOS_TODOS = list(
-    set(
-        chain(
-            ATIVOS_RLP_WIN.values(),
-            ATIVOS_RLP_DOL.values(),
-            ATIVOS_BOVA.values(),
-            ATIVOS_IND["ind"],  # Direct access to the list
-            ATIVOS_DI1["di1"],  # Direct access to the list (empty)
-            ATIVOS_IBOV_PESSOS["ibov_acoes"].keys(),
-        )
+if os.getenv("ONLY_RLP") == "true":
+    ATIVOS_TODOS = list(
+        set(
+            chain(
+                ATIVOS_RLP_WIN["RLP_win"],
+                ATIVOS_RLP_DOL["RLP_dol"],
+            ),
+        ),
     )
-)
+else:
+    ATIVOS_TODOS = list(
+        set(
+            chain(
+                ATIVOS_RLP_WIN["RLP_win"],
+                ATIVOS_RLP_DOL["RLP_dol"],
+                ATIVOS_BOVA["CAP_bova"],
+                ATIVOS_IND["CAP_ind"],
+                ATIVOS_DI1["CAP_di1"],
+                ATIVOS_IBOV_PESSOS["CAP_ibov_acoes"].keys(),
+            ),
+        ),
+    )
+print(f"Quantidade de ativos monitorados {len(ATIVOS_TODOS)}")
 
-
-# Configurações de CSV
 CSV_CONFIG = {
     "base_path": "logs",
     "headers": [
@@ -133,10 +144,11 @@ CSV_CONFIG = {
 # Intervalos RLP disponíveis (em segundos)
 INTERVALOS_RLP = [5, 10, 20, 40, 90, 300]
 
+INTERVALOS_CVD = [5, 10, 30, 60, 120, 180]
 # Configurações da interface
 UI_CONFIG = {
-    "update_interval_realtime": 0.5,  # segundos
-    "update_interval_csv": 2.0,  # segundos
+    "update_interval_realtime": 0.5,
+    "update_interval_csv": 2.0,
     "chart_height": 300,
     "chart_height_small": 200,
 }
