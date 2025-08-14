@@ -22,43 +22,19 @@ class RLPComponents:
         self.last_monitor_time = time.time()
         self.inicio = time.time()
 
-    def exibir_metricas_ativo(self, ativo: str, dados: list[Negocio], intervalo: int):
-        if not dados:
-            st.info(f"Nenhum dado RLP disponível para {ativo}")
-            return
-
-        st.subheader(f"📊 {ativo}")
-
-        # Processa dados
-        df = self.data_processor.processar_dados(dados)
-        if df.empty:
-            st.info(f"Nenhum dado processável para {ativo}")
-            return
-
-        # Calcula métricas
-        metricas = self.data_processor.calcular_metricas_rlp(df, intervalo)
-        series_rlp = df.set_index("horario_negocio")["valor"].resample(intervalo).sum()
-
-        # Exibe gráfico
-        if not metricas["series_rlp"].empty:
-            st.bar_chart(metricas["series_rlp"], height=UI_CONFIG["chart_height_small"])
-
-    def exibir_metricas_por_ativo(self, dados_por_ativo: dict[str, list[Negocio]], intervalo: int):
-        for ativo, dados in dados_por_ativo.items():
-            if dados:
-                self.exibir_metricas_ativo(ativo, dados, intervalo)
-
     def exibir_todos_ativos(self, dados_por_ativo: dict[str, list[Negocio]], intervalo_rlp: int, intervalo_cvd: int):
         # Calcula estatísticas gerais
         # stats = self.data_processor.calcular_estatisticas_gerais(dados_por_ativo)
         total_negocios = sum(len(dados) for dados in dados_por_ativo.values())
         current_time = time.time()
+
         tempo_decorrido = current_time - self.last_monitor_time
         tempo_decorrido_inicio = current_time - self.inicio
 
         st.caption(f"Total de negócios : {total_negocios:,}")
         st.caption(f"Tempo de atualização: {tempo_decorrido:.2f}s")
         st.caption(f"Tempo que esta sendo execultado: {tempo_decorrido_inicio / 60:.2f}m")
+
         self.last_monitor_time = current_time
 
         if total_negocios > 0:
@@ -67,9 +43,9 @@ class RLPComponents:
             if os.getenv("ONLY_RLP") != "true":
                 self.multiplos_graficos(dados_por_ativo, intervalo_cvd)
         else:
-            st.info("🔄 Aguardando dados RLP...")
+            st.info("🔄 Aguardando dados ")
 
-    def multiplos_graficos(self, dados: dict[str, list[Grafico]], intervalo_cvd: int, normalizacao="z_score"):
+    def multiplos_graficos(self, dados: dict[str, list[Grafico]], intervalo_cvd: int, normalizacao="min_max"):
         dict_filtrado = {k: v for k, v in dados.items() if k.startswith("CAP_")}
         df = pd.DataFrame()
         for linha in dict_filtrado.values():
@@ -116,10 +92,10 @@ class RLPComponents:
             elif normalizacao == "percentual":
                 fig.update_yaxes(title="Variação % Acumulada")
 
-            fig.update_traces(
-                line={"width": 2},
-                hovertemplate="<b>%{fullData.name}</b><br>Horário: %{x}<br>Valor Acumulado: %{y:.3f}<br><extra></extra>",
-            )
+            # fig.update_traces(
+            #     line={"width": 2},
+            #     hovertemplate="<b>%{fullData.name}</b><br>Horário: %{x}<br>Valor Acumulado: %{y:.3f}<br><extra></extra>",
+            # )
 
             chart_key = f"multiplos_graficos_{int(time.time() * 1000)}"
             st.plotly_chart(fig, use_container_width=True, key=chart_key)
@@ -190,51 +166,6 @@ class RLPComponents:
                     series_rlp_limitada = series_rlp.tail(max_barras)
                     st.bar_chart(series_rlp_limitada, height=UI_CONFIG["chart_height_small"])
 
-    def exibir_ativo_unico(self, ativo: str, dados: list[Negocio], intervalo: int):
-        if not dados:
-            st.info(f"🔄 Aguardando dados RLP para {ativo}...")
-            return
-
-        st.subheader(f"📊 Monitor RLP - {ativo}")
-        st.caption(f"Total de negócios RLP: {len(dados):,}")
-
-        # Processa dados
-        df = self.data_processor.processar_dados(dados)
-        if df.empty:
-            st.info(f"Nenhum dado processável para {ativo}")
-            return
-
-        # Calcula métricas
-        metricas = self.data_processor.calcular_metricas_rlp(df, intervalo)
-
-        # Exibe gráfico principal
-        if not metricas["series_rlp"].empty:
-            st.bar_chart(metricas["series_rlp"], height=UI_CONFIG["chart_height"])
-
-        # Exibe métricas principais
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            st.metric("Total Negócios", f"{metricas['total_negocios']:,.0f}")
-
-        with col2:
-            st.metric("Média/Intervalo", f"{metricas['media_por_intervalo']:,.2f}")
-
-        with col3:
-            st.metric("Último Preço", f"R$ {metricas['ultimo_preco']:,.2f}")
-
-        # Métricas adicionais em uma segunda linha
-        col4, col5, col6 = st.columns(3)
-
-        with col4:
-            st.metric("Primeiro Preço", f"R$ {metricas['primeiro_preco']:,.2f}")
-
-        with col5:
-            st.metric("Preço Máximo", f"R$ {metricas['preco_maximo']:,.2f}")
-
-        with col6:
-            st.metric("Preço Mínimo", f"R$ {metricas['preco_minimo']:,.2f}")
-
     def criar_sidebar_controles(self, ativos_disponiveis: list[str]):
         st.sidebar.title("Parâmetros")
 
@@ -264,9 +195,11 @@ class RLPComponents:
         )
 
         intervalo_cvd = st.sidebar.selectbox(
-            "Intervalo RLP",
+            "Intervalo CVD",
             INTERVALOS_CVD,
             format_func=lambda x: f"{x} min" if x < 60 else f"{x // 60}h" if x % 60 == 0 else f"{x // 60}h {x % 60}min",
         )
+        
 
         return ativo_selecionado, fonte_dados, intervalo_rlp, intervalo_cvd
+

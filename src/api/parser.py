@@ -1,6 +1,8 @@
 import datetime
 from zoneinfo import ZoneInfo
 
+import streamlit
+
 from config.models import Negocio
 
 
@@ -43,7 +45,7 @@ def parse_gqt(message) -> Negocio | None:
         # Verifica se tem o número mínimo de campos
         # V:ATIVO:OPERACAO:HORARIO:PRECO:CORR_COMP:CORR_VEND:QTD:ID:COND:AGR:COND_ORIG
         if parts[-1] == "E":
-            # print(f"fim da trasmissao de dados de {parts[1]}")
+            #print(f"fim da trasmissao de dados de {parts[1]}")
             return None
         if len(parts) < 12:
             print("mensagem inválida", message)
@@ -104,7 +106,7 @@ def parse_gqt(message) -> Negocio | None:
         return None
 
 
-def parse_sqt(message):
+def parse_sqt(message: str):
     """Faz o parse de uma mensagem de negociação da API Socket.
 
     Args:
@@ -114,5 +116,11 @@ def parse_sqt(message):
         Objeto Negocio ou None se não conseguir fazer o parse
 
     """
-    pass
-    # print(message)
+    message = message.replace("!", "")
+    partes = message.split(":")
+    ativo = partes[1]
+    for i in range(3, len(partes) - 1, 2):
+        if partes[i] == "101":
+            valor_101 = int(partes[i + 1])
+            return {ativo: valor_101}
+    return None

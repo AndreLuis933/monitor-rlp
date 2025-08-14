@@ -18,8 +18,6 @@ CEDRO_CONFIG = {
 }
 
 
-
-
 ATIVOS_IBOV_PESSOS = {"CAP_ibov_acoes": {}}
 
 
@@ -29,7 +27,7 @@ def acoes_ibov():
 
     ATIVOS_IBOV_PESSOS["CAP_ibov_acoes"].clear()
     csv_path = Path(__file__).parent.parent.parent / "pesso_ibov" / "ibov_acoes.csv"
-
+    i = 0
     try:
         # Detecta automaticamente a codificação do arquivo
         detection = from_path(csv_path).best()
@@ -66,6 +64,7 @@ def acoes_ibov():
                 try:
                     participacao = float(participacao_str)
                     if participacao >= 0:
+                        i += 1
                         ATIVOS_IBOV_PESSOS["CAP_ibov_acoes"][codigo_ativo] = participacao
                 except ValueError:
                     print(
@@ -83,12 +82,40 @@ def acoes_ibov():
 
 acoes_ibov()
 
-ATIVOS_RLP_WIN = {"RLP_win": ["WINQ25"]}
+
+def filtra_top_n_por_categoria(dados: dict, n: int = 70) -> dict:
+    resultado = {}
+    for categoria, dct in dados.items():
+        if not isinstance(dct, dict):
+            # Se não for um dict interno, apenas copia
+            resultado[categoria] = dct
+            continue
+        itens_ordenados = sorted(dct.items(), key=lambda kv: (-kv[1], kv[0]))
+        resultado[categoria] = dict(itens_ordenados[:n])
+    return resultado
+
+
+# ATIVOS_IBOV_PESSOS_filtrado = filtra_top_n_por_categoria(ATIVOS_IBOV_PESSOS, n=69)
+
+
+ATIVOS_RLP_WIN = {"RLP_win": ["WINV25"]}
 ATIVOS_RLP_DOL = {"RLP_dol": ["WDOU25"]}
 ATIVOS_BOVA = {"CAP_bova": ["BOVA11"]}
-ATIVOS_IND = {"CAP_ind": ["INDQ25", "WINQ25"]}
+ATIVOS_IND = {"CAP_ind": ["INDQ25", "WINV25"]}
 
-ATIVOS_DI1 = {"CAP_di1": ["DI1F26", "DI1F27"]}
+ATIVOS_DI1 = {
+    "CAP_di1": [
+        "DI1F26",
+        "DI1F27",
+        "DI1F28",
+        "DI1F29",
+        "DI1F30",
+        "DI1F31",
+        "DI1F32",
+        "DI1F33",
+        "DI1F35",
+    ],
+}
 
 ATIVOS_VIEW = ChainMap(
     ATIVOS_IBOV_PESSOS,
@@ -121,6 +148,7 @@ else:
             ),
         ),
     )
+
 print(f"Quantidade de ativos monitorados {len(ATIVOS_TODOS)}")
 
 CSV_CONFIG = {

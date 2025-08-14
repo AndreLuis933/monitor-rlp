@@ -1,5 +1,7 @@
 import time
+from dataclasses import asdict
 
+import pandas as pd
 import streamlit as st
 
 from api.socket_client import get_csv_negocios, start_cedro_client, stop_cedro_client
@@ -54,6 +56,23 @@ placeholder = st.empty()
 # Controles da sidebar
 ativo_selecionado, fonte_dados, intervalo_rlp, intervalo_cvd = ui_components.criar_sidebar_controles(ATIVOS_VIEW)
 
+def consulta_dados():
+    dados =_coletar_dados_tempo_real(ativo_selecionado)
+    dict_filtrado = {k: v for k, v in dados.items() if k.startswith("CAP_")}
+    df = pd.DataFrame()
+    for linha in dict_filtrado.values():
+        df = pd.concat([df, pd.DataFrame([asdict(n) for n in linha])], ignore_index=True)
+    return df
+
+with st.sidebar:
+    if st.button("Gerar CSV"):
+        with st.spinner("Processando..."):
+            df = consulta_dados()
+            csv_bytes = df.to_csv(index=False).encode("utf-8")
+
+        st.success("Pronto! Clique para baixar.")
+        st.download_button(label="Baixar CSV", data=csv_bytes, file_name="dados.csv", mime="text/csv")
+
 # Loop principal de atualização
 try:
     while True:
@@ -67,9 +86,6 @@ try:
         with placeholder.container():
             if ativo_selecionado == "Todos":
                 ui_components.exibir_todos_ativos(dados_para_exibir, intervalo_rlp, intervalo_cvd)
-            else:
-                dados_ativo = dados_para_exibir.get(ativo_selecionado, [])
-                ui_components.exibir_ativo_unico(ativo_selecionado, dados_ativo, intervalo_rlp)
 
         # Intervalo de atualização baseado na fonte
         sleep_time = (

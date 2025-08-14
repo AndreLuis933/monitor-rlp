@@ -16,8 +16,6 @@ class QueueService:
         else:
             print("id nao existente na fila")
 
-
-
     def get_negocios(self, ativo: str | None = None) -> dict[str, list[Grafico]]:
         result = {}
 

@@ -1,12 +1,14 @@
+import logging
 import queue
 import socket
 import threading
 import time
 
-from config.settings import ATIVOS_VIEW, CEDRO_CONFIG, ATIVOS_TODOS, ATIVOS_DI1, ATIVOS_IND
+from config.logging_config import setup_logger
+from config.settings import ATIVOS_DI1, ATIVOS_IND, ATIVOS_TODOS, ATIVOS_VIEW, CEDRO_CONFIG
 from data.manager import data_manager
 
-
+logger = setup_logger(log_level=logging.INFO)
 class CedroClient:
     """Cliente para conexão com o feed de dados Cedro."""
 
@@ -25,7 +27,7 @@ class CedroClient:
 
         # ✅ MONITORAMENTO SIMPLES
         self.last_monitor_time = 0
-        self.monitor_interval = 30  # 30 segundos
+        self.monitor_interval = 10
 
     def connect(self, timeout: int = 10) -> bool:
         """Conecta ao servidor Cedro.
@@ -61,6 +63,8 @@ class CedroClient:
             self._processor_thread = threading.Thread(target=self._processor, daemon=True)
             self._processor_thread.start()
 
+            data_manager.start()
+
             print("✅ Conectado ao Cedro com sucesso")
             return True
 
@@ -93,7 +97,7 @@ class CedroClient:
                         try:
                             self.message_queue.put_nowait(line.strip())
                         except queue.Full:
-                            print("⚠️ Fila de mensagens cheia - descartando")
+                            continue
 
             except TimeoutError:
                 continue
@@ -133,7 +137,7 @@ class CedroClient:
         if current_time - self.last_monitor_time >= self.monitor_interval:
             queue_size = self.message_queue.qsize()
             queue_usage = (queue_size / 10000) * 100
-            if queue_usage > 80:
+            if queue_usage > 10:
                 print(f"📊 Fila: {queue_size:,}/10,000 ({queue_usage:.1f}%)")
 
             self.last_monitor_time = current_time
@@ -148,7 +152,7 @@ class CedroClient:
         if not self.sock:
             raise RuntimeError("Não conectado ao Cedro.")
         self._send_line(command)
-        #print(f"📤 Comando enviado: {command}")
+        # print(f"📤 Comando enviado: {command}")
 
     def subscribe_quote(self, symbol: str, monitor: bool = True):
         """Subscreve para cotações de um símbolo.
@@ -192,9 +196,10 @@ class CedroClient:
                 pass
             finally:
                 self.sock = None
-
+        data_manager.stop()
         if self._reader_thread and self._reader_thread.is_alive():
             self._reader_thread.join(timeout=1)
+            self._processor_thread.join(timeout=1)
 
         print("📡 Conexão com Cedro encerrada")
 
